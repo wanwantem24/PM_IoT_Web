@@ -1,0 +1,2004 @@
+<!DOCTYPE html>
+
+<html lang="id">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<title>Patient Monitor</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+<style>
+:root{
+  --bg:#050B18;
+  --panel:#0B1629;
+  --plot:#101F38;
+  --grid:#263D5D;
+  --cyan:#00D9FF;
+  --green:#35E6A0;
+  --red:#FF5364;
+  --orange:#FFB454;
+  --purple:#B88CFF;
+  --text:#EAF4FF;
+  --muted:#9BAFC8;
+  --border:#1D3452;
+}
+
+*{box-sizing:border-box}
+
+body{
+  margin:0;
+  min-height:100vh;
+  padding:22px;
+  color:var(--text);
+  background:var(--bg);
+  font-family:Arial,Helvetica,sans-serif
+}
+
+.wrap{
+  width:auto;
+  margin:auto
+}
+
+header{
+  text-align:center;
+  margin:2px 0 20px
+}
+
+h1{
+  color:var(--cyan);
+  font-size:clamp(23px,4vw,34px);
+  letter-spacing:3px;
+  margin:0 0 7px
+}
+
+header p{
+  color:var(--muted);
+  margin:0;
+  font-size:12px;
+  letter-spacing:1px
+}
+
+.topline{
+  height:1px;
+  background:var(--border);
+  margin:17px 0 20px
+}
+
+.metrics{
+  display:grid;
+  grid-template-columns:1.25fr 1fr 1fr 1fr;
+  gap:14px;
+  margin-bottom:15px
+}
+
+.metric,.graph-panel,.status-panel{
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:13px;
+  padding:17px 19px
+}
+
+.metric-label,.graph-title{
+  color:var(--muted);
+  font-size:12px;
+  letter-spacing:1.4px
+}
+
+.bpm-value{
+  color:var(--cyan);
+  font-size:clamp(42px,7vw,60px);
+  line-height:1.15;
+  font-weight:700;
+  margin-top:5px;
+  font-variant-numeric:tabular-nums
+}
+
+.spo2-value{
+  color:var(--green);
+  font-size:clamp(42px,7vw,60px);
+  line-height:1.15;
+  font-weight:700;
+  margin-top:5px;
+  font-variant-numeric:tabular-nums
+}
+
+.unit{
+  color:var(--muted);
+  font-size:13px;
+  margin-left:7px
+}
+
+.lead-value,.mqtt-value{
+  font-size:clamp(22px,3.5vw,29px);
+  font-weight:700;
+  margin-top:16px
+}
+
+.ok{color:var(--green)}
+.bad{color:var(--red)}
+.unknown{color:var(--muted)}
+
+.graph-panel{
+  background:var(--plot);
+  padding:15px 16px 12px
+}
+
+.graph-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  margin-bottom:9px
+}
+
+.graph-title{
+  font-weight:700
+}
+
+.amplitude-readout{
+  color:var(--cyan);
+  font-size:12px;
+  font-variant-numeric:tabular-nums
+}
+
+.chart-wrap{
+  position:relative;
+  height:min(43vh,350px);
+  min-height:220px
+}
+
+.small-chart-wrap{
+  position:relative;
+  height:250px;
+  min-height:210px
+}
+
+#ecgChart,#plethChart,#respChart{
+  position:relative;
+  z-index:1
+}
+
+#ecgSweepCanvas, #plethSweepCanvas, #respSweepCanvas{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  z-index:2;
+  pointer-events:none
+}
+
+.wave-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:15px;
+  margin-top:15px
+}
+
+.status-panel{
+  margin-top:15px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap
+}
+
+.status{
+  font-size:12px;
+  letter-spacing:.5px;
+  color:var(--muted)
+}
+
+.status strong{
+  font-weight:700;
+  margin-left:4px
+}
+
+.footer{
+  color:#7186A3;
+  text-align:center;
+  font-size:11px;
+  margin:15px 0 0
+}
+
+.hidden{
+  display:none!important
+}
+
+
+/* =========================
+   LOGIN ASLI
+   ========================= */
+
+.login-wrap{
+
+    width:min(460px,100%);
+
+    margin:7vh auto 24px;
+
+    background:var(--panel);
+
+    border:1px solid var(--border);
+
+    border-radius:16px;
+
+    padding:25px;
+
+    box-shadow:0 18px 55px rgba(0,0,0,.28)
+
+}
+
+.login-wrap h2{
+  margin:0 0 7px;
+  color:var(--cyan);
+  font-size:23px
+}
+
+.login-wrap .login-desc{
+  margin:0 0 22px;
+  color:var(--muted);
+  font-size:13px;
+  line-height:1.5
+}
+
+.form-group{
+  margin-bottom:14px
+}
+
+.form-group label{
+  display:block;
+  margin-bottom:6px;
+  color:var(--muted);
+  font-size:12px;
+  letter-spacing:.5px
+}
+
+.form-group input{
+
+    width:100%;
+    padding:12px 13px;
+    border-radius:8px;
+
+    border:1px solid var(--border);
+    background:#071225;
+    color:var(--text);
+
+    font-size:14px;
+    outline:none
+
+}
+
+.form-group input:focus{
+  border-color:var(--cyan)
+}
+
+.form-row{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px
+}
+
+.login-button,.action-button{
+
+    border:0;
+    border-radius:8px;
+    padding:12px 16px;
+    font-weight:700;
+
+    cursor:pointer;
+    background:var(--cyan);
+    color:#03111c
+
+}
+
+.login-button{
+  width:100%;
+  margin-top:5px
+}
+
+.login-button:disabled{
+  opacity:.6;
+  cursor:wait
+}
+
+.login-message{
+  min-height:20px;
+  margin-top:13px;
+  font-size:12px;
+  color:var(--red)
+}
+
+.dashboard-toolbar{
+
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+
+    gap:10px;
+    flex-wrap:wrap;
+    margin:0 0 14px
+
+}
+
+.device-identity{
+  font-size:12px;
+  color:var(--muted)
+}
+
+.device-identity strong{
+  color:var(--cyan)
+}
+
+.action-button{
+  padding:8px 12px;
+  font-size:12px
+}
+
+
+@media(max-width:900px){
+
+  .metrics{
+    grid-template-columns:1.2fr 1fr 1fr 1fr;
+    gap:8px
+  }
+
+  .wave-grid{
+    grid-template-columns:1fr
+  }
+
+}
+
+@media(max-width:700px){
+
+  body{
+    padding:10px
+  }
+
+  .metrics{
+    grid-template-columns:1.1fr 1fr 1fr 1fr;
+    gap:6px
+  }
+
+  .metric{
+    padding:10px 7px
+  }
+
+  .metric-label{
+    font-size:9px;
+    letter-spacing:.4px
+  }
+
+  .bpm-value,.spo2-value{
+    font-size:30px
+  }
+
+  .unit{
+    font-size:10px;
+    margin-left:3px
+  }
+
+  .lead-value,.mqtt-value{
+    font-size:15px;
+    margin-top:14px
+  }
+
+  .graph-panel{
+    padding:12px 9px
+  }
+
+  .chart-wrap{
+    min-height:220px;
+    height:38vh
+  }
+
+  .small-chart-wrap{
+    height:220px
+  }
+
+}
+
+@media(max-width:560px){
+
+  .login-wrap{
+    margin:4vh auto 18px;
+    padding:19px
+  }
+
+  .form-row{
+    grid-template-columns:1fr
+  }
+
+}
+
+</style>
+
+</head>
+
+<body>
+
+<section class="login-wrap" id="loginPanel">
+
+    <h2>Patient Monitor Login</h2>
+
+    <p class="login-desc">
+
+        Masukkan identitas perangkat dan akses untuk menghubungkan ke dasboard Patient Monitor.
+
+    </p>
+
+    <form id="mqttLoginForm">
+
+        <div class="form-group">
+
+            <label for="deviceIdentity">IDENTITAS PERANGKAT / PASIEN</label>
+
+            <input id="deviceIdentity" type="text" placeholder="Contoh: ECG-Ruang-01" required>
+
+        </div>
+
+
+        <div class="form-group">
+
+            <label for="mqttHost">URL HOST</label>
+
+            <input id="mqttHost" type="text" placeholder="contoh: xxxxx.emqxsl.com" required>
+
+        </div>
+
+
+        <div class="form-group">
+
+            <label for="mqttUsername">USERNAME</label>
+
+            <input id="mqttUsername" type="text" autocomplete="username" required>
+
+        </div>
+
+
+        <div class="form-group">
+
+            <label for="mqttPassword">PASSWORD</label>
+
+            <input id="mqttPassword" type="password" autocomplete="current-password" required>
+
+        </div>
+
+
+        <div class="form-group">
+
+            <label for="mqttTopic">ID ALAT</label>
+
+            <input id="mqttTopic" type="text" placeholder="ecg/device01/waveform" required>
+
+        </div>
+                <button class="login-button" id="loginButton" type="submit">
+            CONNECT & MONITOR
+        </button>
+
+        <div class="login-message" id="loginMessage" role="status"></div>
+
+    </form>
+
+</section>
+
+
+<main class="wrap hidden" id="dashboard">
+
+<header>
+
+    <h1>PATIENT MONITOR</h1>
+
+    <p>REAL-TIME PATIENT MONITORING SYSTEM</p>
+
+</header>
+
+
+<div class="dashboard-toolbar">
+
+    <div class="device-identity">
+        MONITORING: <strong id="activeDeviceName">-</strong>
+    </div>
+
+    <button class="action-button" id="changeConnectionButton" type="button">
+        GANTI PERANGKAT / LOGOUT
+    </button>
+
+</div>
+
+
+<div class="topline"></div>
+
+
+<section class="metrics">
+
+  <div class="metric">
+
+    <div class="metric-label">HEART RATE</div>
+
+    <div>
+
+      <span class="bpm-value" id="bpmValue">--</span>
+
+      <span class="unit">BPM</span>
+
+    </div>
+
+  </div>
+
+
+  <div class="metric">
+
+    <div class="metric-label">SpO₂</div>
+
+    <div>
+
+      <span class="spo2-value" id="spo2Value">--</span>
+
+      <span class="unit">%</span>
+
+    </div>
+
+  </div>
+
+
+  <div class="metric">
+
+    <div class="metric-label">LEAD STATUS</div>
+
+    <div class="lead-value unknown" id="leadValue">
+      WAITING
+    </div>
+
+  </div>
+
+
+  <div class="metric">
+
+    <div class="metric-label">MQTT CONNECTION</div>
+
+    <div class="mqtt-value unknown" id="deviceMqttValue">
+      WAITING
+    </div>
+
+  </div>
+
+</section>
+
+
+<section class="graph-panel">
+
+  <div class="graph-head">
+
+    <div class="graph-title">
+      ECG WAVEFORM
+    </div>
+
+    <div class="amplitude-readout">
+      AMPLITUDE:
+      <span id="ampValue">--</span>
+      mV
+    </div>
+
+  </div>
+
+
+  <div class="chart-wrap">
+
+    <canvas id="ecgChart"></canvas>
+
+    <canvas id="ecgSweepCanvas"></canvas>
+
+  </div>
+
+</section>
+
+  <p>
+  </p>
+
+  <section class="graph-panel">
+
+    <div class="graph-head">
+
+      <div class="graph-title">
+        PLETH WAVEFORM
+      </div>
+
+      <div class="amplitude-readout">
+        SpO₂:
+        <span id="plethSpo2Value">--</span>
+        %
+      </div>
+
+    </div>
+
+    <div class="small-chart-wrap">
+      <canvas id="plethChart"></canvas>
+      <canvas id="plethSweepCanvas"></canvas>
+    </div>
+
+  </section>
+
+  <p>
+  </p>
+
+  <section class="graph-panel">
+
+    <div class="graph-head">
+
+      <div class="graph-title">
+        RESPIRATION WAVEFORM
+      </div>
+
+      <div class="amplitude-readout">
+        RR:
+        <span id="respRateValue">--</span>
+        /min
+      </div>
+
+    </div>
+
+    <div class="small-chart-wrap">
+      <canvas id="respChart"></canvas>
+      <canvas id="respSweepCanvas"></canvas>
+    </div>
+
+  </section>
+
+
+
+
+<p class="footer">
+  Patient Monitoring System | TEM UNIK
+</p>
+
+
+</main>
+
+
+<script>
+
+
+/* =====================================================
+   MQTT CONFIGURATION
+   ===================================================== */
+
+let MQTT_CONFIG = null;
+
+
+/* =====================================================
+   ECG CONFIGURATION
+   ===================================================== */
+
+const WINDOW_SECONDS = 4;
+const SAMPLE_RATE_HZ = 250;
+const MAX_POINTS = WINDOW_SECONDS * SAMPLE_RATE_HZ;
+
+const Y_MIN = -1.5;
+const Y_MAX = 1.5;
+
+const PLETH_WINDOW_SECONDS = 4;
+const PLETH_MAX_POINTS = 100;
+
+const RESP_WINDOW_SECONDS = 12;
+const RESP_MAX_POINTS = 240;
+
+const $ = id => document.getElementById(id);
+
+let lastDataAt = 0;
+let lastAmplitude = 0;
+let mqttClient = null;
+
+const CLEAR_PIXELS = 20;
+
+
+/* =====================================================
+   CHART HELPERS
+   ===================================================== */
+
+function makeWaveChart(
+  canvasId,
+  label,
+  color,
+  yTitle,
+  minY,
+  maxY,
+  seconds
+){
+
+  return new Chart($(canvasId), {
+
+    type:"line",
+
+    data:{
+      datasets:[{
+
+        label,
+
+        data:[],
+
+        borderColor:color,
+
+        borderWidth:1.8,
+
+        pointRadius:0,
+
+        tension:0.05,
+
+        fill:false
+
+      }]
+    },
+
+    options:{
+
+      responsive:true,
+
+      maintainAspectRatio:false,
+
+      animation:false,
+
+      normalized:true,
+
+      parsing:false,
+
+      plugins:{
+        legend:{display:false},
+        tooltip:{enabled:false}
+      },
+
+      scales:{
+
+        x:{
+          type:"linear",
+          min:0,
+          max:seconds,
+
+          title:{
+            display:true,
+            text:"Waktu (detik)",
+            color:"#9BAFC8"
+          },
+
+          ticks:{
+            color:"#9BAFC8",
+            stepSize:.5
+          },
+
+          grid:{
+            color:"#263D5D",
+            lineWidth:.7
+          },
+
+          border:{
+            color:"#47617F"
+          }
+        },
+
+        y:{
+          min:minY,
+          max:maxY,
+
+          title:{
+            display:true,
+            text:yTitle,
+            color:"#9BAFC8"
+          },
+
+          ticks:{
+            color:"#9BAFC8",
+            stepSize:.5
+          },
+
+          grid:{
+            color:"#263D5D",
+            lineWidth:.7
+          },
+
+          border:{
+            color:"#47617F"
+          }
+        }
+
+      }
+
+    }
+
+  });
+
+}
+
+
+const chart = new Chart($("ecgChart"), {
+
+  type:"line",
+
+  data:{
+    datasets:[]
+  },
+
+  options:{
+
+    responsive:true,
+
+    maintainAspectRatio:false,
+
+    animation:false,
+
+    normalized:true,
+
+    parsing:false,
+
+    interaction:{
+      mode:"nearest",
+      intersect:false
+    },
+
+    plugins:{
+      legend:{display:false},
+      tooltip:{enabled:false}
+    },
+
+    scales:{
+
+      x:{
+        type:"linear",
+        min:0,
+        max:WINDOW_SECONDS,
+
+        title:{
+          display:true,
+          text:"Waktu (detik)",
+          color:"#9BAFC8"
+        },
+
+        ticks:{
+          color:"#9BAFC8",
+          stepSize:.1
+        },
+
+        grid:{
+          color:"#263D5D",
+          lineWidth:.7
+        },
+
+        border:{
+          color:"#47617F"
+        }
+      },
+
+      y:{
+        min:Y_MIN,
+        max:Y_MAX,
+
+        title:{
+          display:true,
+          text:"Amplitudo (mV)",
+          color:"#9BAFC8"
+        },
+
+        ticks:{
+          color:"#9BAFC8",
+          stepSize:.5
+        },
+
+        grid:{
+          color:"#263D5D",
+          lineWidth:.7
+        },
+
+        border:{
+          color:"#47617F"
+        }
+      }
+
+    }
+
+  }
+
+});
+
+
+const plethChart = makeWaveChart(
+  "plethChart",
+  "Pleth",
+  "#35E6A0",
+  "Pleth",
+  -1.5,
+  1.5,
+  PLETH_WINDOW_SECONDS
+);
+
+
+const respChart = makeWaveChart(
+  "respChart",
+  "Resp",
+  "#B88CFF",
+  "Resp",
+  -1.5,
+  1.5,
+  RESP_WINDOW_SECONDS
+);
+
+
+/* =====================================================
+   MULTI-CHANNEL SWEEP CANVAS (ECG, PLETH, RESP)
+   ===================================================== */
+
+function createSweepController(canvasId, chartObj, maxPoints, color) {
+  const canvas = $(canvasId);
+  const ctx = canvas.getContext("2d");
+
+  return {
+    canvas,
+    ctx,
+    chartObj,
+    maxPoints,
+    color,
+    index: 0,
+    lastX: -1,
+    lastY: -1,
+    plotLeft: 0,
+    plotRight: 0,
+    plotTop: 0,
+    plotBottom: 0,
+    plotWidth: 0,
+    plotHeight: 0,
+
+    sync() {
+      const wrap = this.canvas.parentElement;
+      const rect = wrap.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+
+      this.canvas.width = Math.max(1, Math.round(rect.width * dpr));
+      this.canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      this.canvas.style.width = rect.width + "px";
+      this.canvas.style.height = rect.height + "px";
+
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const area = this.chartObj.chartArea;
+      if (!area) return;
+
+      this.plotLeft = area.left;
+      this.plotRight = area.right;
+      this.plotTop = area.top;
+      this.plotBottom = area.bottom;
+      this.plotWidth = this.plotRight - this.plotLeft;
+      this.plotHeight = this.plotBottom - this.plotTop;
+
+      this.ctx.clearRect(0, 0, rect.width, rect.height);
+      this.lastX = -1;
+      this.lastY = -1;
+    },
+
+    clearAhead(x) {
+      if (this.plotWidth <= 0 || this.plotHeight <= 0) return;
+      const startX = Math.max(this.plotLeft, x - 1);
+      const endX = Math.min(this.plotRight, x + CLEAR_PIXELS);
+      this.ctx.clearRect(
+        startX,
+        this.plotTop - 1,
+        endX - startX + 2,
+        this.plotHeight + 2
+      );
+    },
+
+    drawSample(value) {
+      if (!Number.isFinite(value) || this.plotWidth <= 0 || this.plotHeight <= 0) {
+        return;
+      }
+
+      const x = this.plotLeft + (this.index / (this.maxPoints - 1)) * this.plotWidth;
+      const y = this.chartObj.scales.y.getPixelForValue(value);
+
+      this.clearAhead(x);
+
+      if (this.lastX >= 0 && this.lastY >= 0 && x >= this.lastX) {
+        this.ctx.beginPath();
+        this.ctx.moveTo(this.lastX, this.lastY);
+        this.ctx.lineTo(x, y);
+        this.ctx.strokeStyle = this.color;
+        this.ctx.lineWidth = 2.0;
+        this.ctx.lineJoin = "round";
+        this.ctx.lineCap = "round";
+        this.ctx.stroke();
+      }
+
+      this.lastX = x;
+      this.lastY = y;
+      this.index++;
+
+      if (this.index >= this.maxPoints) {
+        this.index = 0;
+        this.lastX = -1;
+        this.lastY = -1;
+      }
+    },
+
+    pushSamples(samples) {
+      if (!Array.isArray(samples)) return;
+      for (const value of samples) {
+        const y = Number(value);
+        if (!Number.isFinite(y)) continue;
+        this.drawSample(y);
+      }
+    }
+  };
+}
+
+const ecgSweep   = createSweepController("ecgSweepCanvas", chart, MAX_POINTS, "#00D9FF");
+const plethSweep = createSweepController("plethSweepCanvas", plethChart, PLETH_MAX_POINTS, "#35E6A0");
+const respSweep  = createSweepController("respSweepCanvas", respChart, RESP_MAX_POINTS, "#B88CFF");
+
+function syncSweepCanvas() {
+  ecgSweep.sync();
+  plethSweep.sync();
+  respSweep.sync();
+}
+
+function addSamples(samples) {
+  if (!Array.isArray(samples)) return;
+  for (const value of samples) {
+    const y = Number(value);
+    if (!Number.isFinite(y)) continue;
+    ecgSweep.drawSample(y);
+    lastAmplitude = y;
+  }
+  $("ampValue").textContent = lastAmplitude.toFixed(3);
+}
+
+function updateWaveChart(sweepObj, samples) {
+  sweepObj.pushSamples(samples);
+}
+
+/* =====================================================
+   GENERIC WAVEFORM UPDATE
+   ===================================================== */
+
+function updateWaveChart(sweepObj, samples) {
+  sweepObj.pushSamples(samples);
+}
+
+
+/* =====================================================
+   STATUS
+   ===================================================== */
+
+function status(el,text,cls){
+
+  el.textContent = text;
+
+  el.classList.remove(
+    "ok",
+    "bad",
+    "unknown"
+  );
+
+  el.classList.add(cls);
+
+}
+
+
+/* =====================================================
+   MQTT PAYLOAD
+   ===================================================== */
+
+/*
+Expected JSON:
+
+{
+  "samples":[...],
+  "bpm":75,
+  "leadOff":false,
+  "mqttConnected":true,
+
+  "spo2":98,
+
+  "plethSamples":[...],
+
+  "respSamples":[...],
+
+  "respRate":18
+}
+
+
+Aliases:
+
+Pleth:
+pleth
+plethWaveform
+pleth_samples
+
+Resp:
+resp
+respWaveform
+resp_samples
+
+SpO2:
+spo2
+spo2Value
+oxygenSaturation
+
+RR:
+rr
+respRate
+respiratoryRate
+respirationRate
+*/
+
+
+function firstArray(p,keys){
+
+  for(const key of keys){
+
+    if(Array.isArray(p[key])){
+
+      return p[key];
+
+    }
+
+  }
+
+  return null;
+
+}
+
+
+function firstNumber(p,keys){
+
+  for(const key of keys){
+
+    const n =
+      Number(p[key]);
+
+    if(Number.isFinite(n)){
+
+      return n;
+
+    }
+
+  }
+
+  return null;
+
+}
+
+
+function onPayload(data){
+
+  let p;
+
+
+  try{
+
+    p = JSON.parse(data);
+
+  }catch(e){
+
+    return;
+
+  }
+
+
+  if(
+    !p ||
+    !Array.isArray(p.samples)
+  ){
+
+    return;
+
+  }
+
+
+  lastDataAt = Date.now();
+
+
+  /* =====================
+     ECG
+     ===================== */
+
+  addSamples(p.samples);
+
+
+  /* =====================
+     BPM
+     ===================== */
+
+  const bpm =
+    firstNumber(
+      p,
+      [
+        "bpm",
+        "heartRate",
+        "heart_rate"
+      ]
+    );
+
+
+  $("bpmValue").textContent =
+    bpm !== null && bpm > 0
+      ? Math.round(bpm)
+      : "--";
+
+
+  /* =====================
+     SpO2
+     ===================== */
+
+  const spo2 =
+    firstNumber(
+      p,
+      [
+        "spo2",
+        "spo2Value",
+        "oxygenSaturation"
+      ]
+    );
+
+
+  if(
+    spo2 !== null &&
+    spo2 >= 0 &&
+    spo2 <= 100
+  ){
+
+    $("spo2Value").textContent =
+      spo2.toFixed(0);
+
+    $("plethSpo2Value").textContent =
+      spo2.toFixed(0);
+
+  }else{
+
+    $("spo2Value").textContent =
+      "--";
+
+    $("plethSpo2Value").textContent =
+      "--";
+
+  }
+
+
+  /* =====================
+     PLETH
+     ===================== */
+
+  const pleth =
+    firstArray(
+      p,
+      [
+        "plethSamples",
+        "pleth",
+        "plethWaveform",
+        "pleth_samples"
+      ]
+    );
+
+
+  if(pleth){
+
+    updateWaveChart(plethSweep, pleth);
+
+  }
+
+
+  /* =====================
+     RESP
+     ===================== */
+
+  const resp =
+    firstArray(
+      p,
+      [
+        "respSamples",
+        "resp",
+        "respWaveform",
+        "resp_samples"
+      ]
+    );
+
+
+  if(resp){
+
+    updateWaveChart(respSweep, resp);
+
+  }
+
+
+  /* =====================
+     RESPIRATORY RATE
+     ===================== */
+
+  const rr =
+    firstNumber(
+      p,
+      [
+        "respRate",
+        "rr",
+        "respiratoryRate",
+        "respirationRate"
+      ]
+    );
+
+
+  $("respRateValue").textContent =
+    rr !== null && rr >= 0
+      ? Math.round(rr)
+      : "--";
+
+
+  /* =====================
+     LEAD STATUS
+     ===================== */
+
+  if(p.leadOff === true){
+
+    status(
+      $("leadValue"),
+      "LEAD OFF",
+      "bad"
+    );
+
+  }else if(p.leadOff === false){
+
+    status(
+      $("leadValue"),
+      "LEAD OK",
+      "ok"
+    );
+
+  }
+
+
+  /* =====================
+     MQTT STATUS
+     ===================== */
+
+  if(p.mqttConnected === true){
+
+    status(
+      $("deviceMqttValue"),
+      "ON",
+      "ok"
+    );
+
+  }else if(p.mqttConnected === false){
+
+    status(
+      $("deviceMqttValue"),
+      "OFF",
+      "bad"
+    );
+
+  }
+
+}
+
+
+/* =====================================================
+   RESIZE
+   ===================================================== */
+
+window.addEventListener(
+  "resize",
+  ()=>{
+    requestAnimationFrame(()=>{
+
+      chart.resize();
+
+      plethChart.resize();
+
+      respChart.resize();
+
+      syncSweepCanvas();
+
+    });
+  }
+);
+
+
+requestAnimationFrame(()=>{
+
+  chart.resize();
+
+  plethChart.resize();
+
+  respChart.resize();
+
+  syncSweepCanvas();
+
+});
+
+
+if("ResizeObserver" in window){
+
+  const resizeObserver =
+    new ResizeObserver(()=>{
+
+      requestAnimationFrame(()=>{
+
+        chart.resize();
+
+        plethChart.resize();
+
+        respChart.resize();
+
+        syncSweepCanvas();
+
+      });
+
+    });
+
+
+  resizeObserver.observe(
+    $("ecgChart").parentElement
+  );
+
+}
+
+
+/* =====================================================
+   MQTT CONNECTION
+   ===================================================== */
+
+function setLoginMessage(
+  message,
+  isError=true
+){
+
+  const el =
+    $("loginMessage");
+
+  el.textContent = message;
+
+  el.style.color =
+    isError
+      ? "var(--red)"
+      : "var(--green)";
+
+}
+
+
+function disconnectMQTT(){
+
+  if(mqttClient){
+
+    mqttClient.removeAllListeners();
+
+    mqttClient.end(true);
+
+    mqttClient = null;
+
+  }
+
+}
+
+
+function connectMQTT(config){
+
+  return new Promise(
+    (resolve,reject)=>{
+
+      if(!window.mqtt){
+
+        reject(
+          new Error(
+            "Library MQTT.js tidak berhasil dimuat."
+          )
+        );
+
+        return;
+
+      }
+
+
+      const url =
+        `wss://${config.host}:${config.port}${config.path}`;
+
+
+      const client =
+        mqtt.connect(
+          url,
+          {
+
+            username:config.username,
+
+            password:config.password,
+
+            clientId:
+              "ecg_web_" +
+              Math.random()
+                .toString(16)
+                .slice(2,10),
+
+            clean:true,
+
+            connectTimeout:10000,
+
+            reconnectPeriod:3000,
+
+            keepalive:30
+
+          }
+        );
+
+
+      mqttClient = client;
+
+      let settled = false;
+
+
+      const connectionTimer =
+        setTimeout(()=>{
+
+          if(!settled){
+
+            settled = true;
+
+            client.end(true);
+
+            if(mqttClient === client){
+
+              mqttClient = null;
+
+            }
+
+            reject(
+              new Error(
+                "Koneksi timeout. Periksa host, port, username, password, dan jaringan."
+              )
+            );
+
+          }
+
+        },12000);
+
+
+      client.on(
+        "connect",
+        ()=>{
+
+          client.subscribe(
+            config.topic,
+            {qos:0},
+            error=>{
+
+              if(error){
+
+                clearTimeout(
+                  connectionTimer
+                );
+
+                if(!settled){
+
+                  settled = true;
+
+                  reject(
+                    new Error(
+                      "Gagal subscribe topic: " +
+                      error.message
+                    )
+                  );
+
+                }
+
+                return;
+
+              }
+
+
+              if(!settled){
+
+                settled = true;
+
+                clearTimeout(
+                  connectionTimer
+                );
+
+                resolve();
+
+              }
+
+            }
+          );
+
+        }
+      );
+
+
+      client.on(
+        "message",
+        (topic,message)=>{
+
+          if(
+            topic === config.topic
+          ){
+
+            onPayload(
+              message.toString()
+            );
+
+          }
+
+        }
+      );
+
+
+      client.on(
+        "error",
+        error=>{
+
+          console.error(
+            "MQTT connection error:",
+            error
+          );
+
+
+          if(!settled){
+
+            settled = true;
+
+            clearTimeout(
+              connectionTimer
+            );
+
+            reject(
+              new Error(
+                "Koneksi MQTT gagal. Periksa kredensial dan konfigurasi broker."
+              )
+            );
+
+          }
+
+        }
+      );
+
+
+      client.on(
+        "close",
+        ()=>{
+
+          if(
+            mqttClient === client
+          ){
+
+            status(
+              $("deviceMqttValue"),
+              "DISCONNECTED",
+              "bad"
+            );
+
+          }
+
+        }
+      );
+
+
+      client.on(
+        "reconnect",
+        ()=>{
+
+          status(
+            $("deviceMqttValue"),
+            "RECONNECTING",
+            "unknown"
+          );
+
+        }
+      );
+
+    }
+  );
+
+}
+$("mqttLoginForm").addEventListener(
+  "submit",
+  async event=>{
+
+    event.preventDefault();
+
+
+    const config = {
+
+      identity:
+        $("deviceIdentity")
+          .value
+          .trim(),
+
+      host:
+        $("mqttHost")
+          .value
+          .trim()
+          .replace(
+            /^wss?:\/\/\/?/i,
+            ""
+          )
+          .replace(
+            /\/.*$/,
+            ""
+          ),
+
+      port:Number("8084"),
+
+      path:"/mqtt",
+
+      username:
+        $("mqttUsername")
+          .value
+          .trim(),
+
+      password:
+        $("mqttPassword")
+          .value,
+
+      topic:
+        $("mqttTopic")
+          .value
+          .trim()
+
+    };
+
+
+    if(
+      !config.identity ||
+      !config.host ||
+      !config.username ||
+      !config.password ||
+      !config.topic
+    ){
+
+      setLoginMessage(
+        "Semua kolom wajib diisi."
+      );
+
+      return;
+
+    }
+
+
+    if(
+      !Number.isInteger(config.port) ||
+      config.port < 1 ||
+      config.port > 65535
+    ){
+
+      setLoginMessage(
+        "Port WebSocket tidak valid."
+      );
+
+      return;
+
+    }
+
+
+    const button =
+      $("loginButton");
+
+
+    button.disabled = true;
+
+    button.textContent =
+      "MENGHUBUNGKAN...";
+
+
+    setLoginMessage(
+      "Sedang menghubungkan ke broker MQTT...",
+      false
+    );
+
+
+    disconnectMQTT();
+
+    lastDataAt = 0;
+
+
+    $("bpmValue").textContent =
+      "--";
+
+    $("spo2Value").textContent =
+      "--";
+
+    $("plethSpo2Value").textContent =
+      "--";
+
+    $("respRateValue").textContent =
+      "--";
+
+    $("ampValue").textContent =
+      "--";
+
+
+    status(
+      $("leadValue"),
+      "WAITING",
+      "unknown"
+    );
+
+
+    status(
+      $("deviceMqttValue"),
+      "CONNECTING",
+      "unknown"
+    );
+
+
+    try{
+
+      await connectMQTT(
+        config
+      );
+
+
+      $("activeDeviceName")
+        .textContent =
+        config.identity;
+
+
+      $("loginPanel")
+        .classList
+        .add("hidden");
+
+
+      $("dashboard")
+        .classList
+        .remove("hidden");
+
+
+      status(
+        $("deviceMqttValue"),
+        "CONNECTED",
+        "ok"
+      );
+
+
+      requestAnimationFrame(()=>{
+
+        chart.resize();
+
+        plethChart.resize();
+
+        respChart.resize();
+
+        syncSweepCanvas();
+
+      });
+
+
+    }catch(error){
+
+      disconnectMQTT();
+
+      status(
+        $("deviceMqttValue"),
+        "WAITING",
+        "unknown"
+      );
+
+
+      setLoginMessage(
+        error.message ||
+        "Tidak dapat terhubung ke MQTT."
+      );
+
+
+    }finally{
+
+      button.disabled = false;
+
+      button.textContent =
+        "CONNECT & MONITOR";
+
+    }
+
+  }
+);
+
+
+$("changeConnectionButton")
+  .addEventListener(
+    "click",
+    ()=>{
+
+      disconnectMQTT();
+
+      lastDataAt = 0;
+
+
+      $("dashboard")
+        .classList
+        .add("hidden");
+
+
+      $("loginPanel")
+        .classList
+        .remove("hidden");
+
+
+      $("bpmValue").textContent =
+        "--";
+
+      $("spo2Value").textContent =
+        "--";
+
+      $("plethSpo2Value")
+        .textContent =
+        "--";
+
+      $("respRateValue")
+        .textContent =
+        "--";
+
+      $("ampValue")
+        .textContent =
+        "--";
+
+
+      status(
+        $("leadValue"),
+        "WAITING",
+        "unknown"
+      );
+
+
+      status(
+        $("deviceMqttValue"),
+        "WAITING",
+        "unknown"
+      );
+
+
+      setLoginMessage(
+        "Koneksi diputus. Masukkan konfigurasi perangkat berikutnya.",
+        false
+      );
+
+    }
+  );
+
+
+/* =====================================================
+   WATCHDOG DATA
+   ===================================================== */
+
+setInterval(()=>{
+
+  if(
+    lastDataAt &&
+    Date.now() - lastDataAt > 3000
+  ){
+
+    status(
+      $("deviceMqttValue"),
+      "UNKNOWN",
+      "unknown"
+    );
+
+    $("bpmValue").textContent =
+      "--";
+
+    $("spo2Value").textContent =
+      "--";
+
+  }
+
+},500);
+
+
+/* =====================================================
+   START
+   ===================================================== */
+
+// Koneksi MQTT dimulai setelah form login diisi.
+// Setiap tab browser memiliki konfigurasi dan MQTT client sendiri.
+
+</script>
+
+</body>
+
+</html>
